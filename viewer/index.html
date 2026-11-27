@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Knowledge Galaxy</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --ink: #e8eefc;
+    --dim: #8fa0c4;
+    --gold: #ffcf7a;
+    --panel: rgba(8, 12, 24, 0.82);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: #000; color: var(--ink);
+    font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  #graph { position: fixed; inset: 0; }
+  #graph canvas { filter: saturate(1.25) brightness(1.12) drop-shadow(0 0 6px rgba(122,162,255,0.55)); }
+
+  /* CSS starfield behind the (transparent) WebGL canvas */
+  .stars, .stars2, .stars3 { position: fixed; inset: -50%; pointer-events: none; }
+  .stars {
+    background-image:
+      radial-gradient(1.4px 1.4px at 20% 30%, #fff, transparent),
+      radial-gradient(1.2px 1.2px at 70% 12%, #cfe0ff, transparent),
+      radial-gradient(1.6px 1.6px at 42% 78%, #ffe6c4, transparent),
+      radial-gradient(1.1px 1.1px at 88% 64%, #fff, transparent),
+      radial-gradient(1.3px 1.3px at 12% 86%, #d9e7ff, transparent),
+      radial-gradient(1px 1px at 55% 45%, #fff, transparent);
+    background-size: 340px 340px, 470px 470px, 620px 620px, 510px 510px, 730px 730px, 260px 260px;
+    opacity: 0.55;
+    animation: drift 220s linear infinite;
+  }
+  .stars2 { background-image: radial-gradient(1px 1px at 60% 60%, #9fb6ff, transparent);
+    background-size: 120px 120px; opacity: 0.18; animation: drift 140s linear infinite reverse; }
+  .stars3 { background-image: radial-gradient(1.8px 1.8px at 80% 20%, #fff3dd, transparent);
+    background-size: 900px 900px; opacity: 0.35; animation: drift 320s linear infinite; }
+  @keyframes drift { from { transform: translate3d(0,0,0); } to { transform: translate3d(-12%, 8%, 0); } }
+
+  /* HUD chrome */
+  .vignette { position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(circle at 50% 45%, transparent 45%, rgba(0,0,0,0.75) 100%); }
+
+  .brand { position: fixed; top: 26px; left: 30px; letter-spacing: 0.42em;
+    font-size: 12px; color: var(--gold); opacity: 0.85; }
+  .brand b { color: #fff; font-weight: 600; }
+
+  .count { position: fixed; top: 26px; right: 30px; font-size: 11px;
+    letter-spacing: 0.25em; color: var(--dim); }
+
+  /* side panel */
+  .panel {
+    position: fixed; top: 0; right: 0; height: 100%; width: 380px;
+    background: var(--panel); backdrop-filter: blur(18px);
+    border-left: 1px solid rgba(122, 162, 255, 0.22);
+    transform: translateX(102%); transition: transform 0.45s cubic-bezier(.2,.8,.2,1);
+    padding: 28px 26px; overflow-y: auto; z-index: 12;
+  }
+  .panel.open { transform: none; }
+  .panel h2 { margin: 0 0 6px; font-size: 20px; color: var(--gold); font-weight: 600; }
+  .panel .group { font-size: 10px; letter-spacing: 0.3em; text-transform: uppercase;
+    color: var(--dim); margin-bottom: 18px; }
+  .panel .excerpt { font-size: 13.5px; line-height: 1.75; color: #dbe4f7; white-space: pre-wrap; }
+  .panel .close { position: absolute; top: 18px; right: 20px; cursor: pointer;
+    color: var(--dim); font-size: 20px; line-height: 1; }
+  .panel .links { margin-top: 22px; font-size: 12px; color: var(--dim); }
+  .panel .links span { display: inline-block; margin: 4px 6px 0 0; padding: 3px 9px;
+    border: 1px solid rgba(122,162,255,.3); border-radius: 20px; color: #bcd0ff; }
+
+  /* composer */
+  .dock {
+    position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%);
+    width: min(760px, calc(100% - 60px)); z-index: 14;
+  }
+  .status { text-align: center; font-size: 11px; letter-spacing: 0.24em;
+    color: var(--gold); height: 16px; margin-bottom: 8px; opacity: 0; transition: opacity .25s; }
+  .status.on { opacity: 1; }
+  .bar {
+    display: flex; gap: 10px; align-items: center; padding: 10px 12px;
+    background: rgba(10, 14, 26, 0.86); border: 1px solid rgba(122, 162, 255, 0.26);
+    border-radius: 16px; backdrop-filter: blur(14px);
+    box-shadow: 0 12px 40px rgba(0,0,0,.6), 0 0 30px rgba(80,120,255,.08);
+  }
+  .bar input {
+    flex: 1; background: transparent; border: 0; outline: 0; color: var(--ink);
+    font-size: 15px; padding: 10px 6px;
+  }
+  .bar input::placeholder { color: #5f7093; }
+  button {
+    border: 1px solid rgba(122,162,255,.32); background: rgba(122,162,255,.1);
+    color: #dce6ff; border-radius: 11px; padding: 9px 14px; cursor: pointer;
+    font-size: 13px; transition: all .2s;
+  }
+  button:hover { background: rgba(122,162,255,.22); }
+  button.mic { width: 44px; padding: 9px 0; }
+  button.mic.live { background: #ff5c5c; border-color: #ff5c5c; color: #fff;
+    animation: pulse 1.3s infinite; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,92,92,.55); }
+    50% { box-shadow: 0 0 0 12px rgba(255,92,92,0); } }
+
+  .answer {
+    margin-top: 12px; padding: 14px 16px; font-size: 14px; line-height: 1.7;
+    background: rgba(10, 14, 26, 0.9); border: 1px solid rgba(122,162,255,.18);
+    border-radius: 14px; max-height: 24vh; overflow-y: auto; display: none;
+  }
+  .answer.on { display: block; }
+  .answer .who { font-size: 10px; letter-spacing: 0.3em; color: var(--gold);
+    margin-bottom: 8px; }
+
+  .toast {
+    position: fixed; top: 84px; left: 50%; transform: translateX(-50%) translateY(-8px);
+    padding: 10px 18px; border-radius: 12px; font-size: 13px;
+    background: rgba(10,14,26,.92); border: 1px solid rgba(255,207,122,.35);
+    color: var(--gold); opacity: 0; pointer-events: none; transition: all .35s; z-index: 20;
+  }
+  .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="stars"></div><div class="stars2"></div><div class="stars3"></div>
+<div id="graph"></div>
+<div class="vignette"></div>
+
+<div class="brand">KNOWLEDGE GALAXY <b>·</b> PRIVATE LIBRARY</div>
+<div class="count" id="count">— notes</div>
+
+<aside class="panel" id="panel">
+  <div class="close" id="panelClose">×</div>
+  <h2 id="panelTitle">—</h2>
+  <div class="group" id="panelGroup">—</div>
+  <div class="excerpt" id="panelExcerpt"></div>
+  <div class="links" id="panelLinks"></div>
+</aside>
+
+<div class="dock">
+  <div class="status" id="status"></div>
+  <div class="bar">
+    <button class="mic" id="mic" title="Hold a conversation">🎙</button>
+    <input id="ask" placeholder="Ask the library…  (or say “remember that …”)" autocomplete="off" />
+    <button id="send">Ask</button>
+  </div>
+  <div class="answer" id="answer"><div class="who">THE BUTLER</div><div id="answerText"></div></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="graph-data.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/3d-force-graph@1.79.0/dist/3d-force-graph.min.js"></script>
+<script>
+  // CDN first (per spec); fall back to the vendored copy so the galaxy still
+  // opens with no internet or behind a proxy that blocks the CDN.
+  if (typeof ForceGraph3D === 'undefined') {
+    document.write('<script src="vendor/3d-force-graph.min.js"><\/script>')
+  }
+</script>
+<script>
+
+const GROUP_COLORS = ['#7aa2ff', '#ffcf7a', '#7affc4', '#ff8ad8', '#c49bff',
+                      '#ff9a6b', '#6be0ff', '#d7ff6b', '#ff6b8a', '#9dffb0']
+const groupColor = (name) => {
+  let h = 0
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 997
+  return GROUP_COLORS[h % GROUP_COLORS.length]
+}
+
+const nodes = GRAPH.nodes.map((n) => ({ ...n }))
+const links = GRAPH.links.map((l) => ({ ...l }))
+const byId = new Map(nodes.map((n) => [n.id, n]))
+const neighbours = new Map()
+for (const l of links) {
+  const s = typeof l.source === 'object' ? l.source.id : l.source
+  const t = typeof l.target === 'object' ? l.target.id : l.target
+  if (!neighbours.has(s)) neighbours.set(s, new Set())
+  if (!neighbours.has(t)) neighbours.set(t, new Set())
+  neighbours.get(s).add(t); neighbours.get(t).add(s)
+}
+
+document.getElementById('count').textContent = `${nodes.length} NOTES INDEXED`
+
+// glow comes from a CSS bloom filter on the canvas (see #graph canvas)
+const DEGREE = new Map()
+for (const l of links) {
+  const s = typeof l.source === 'object' ? l.source.id : l.source
+  const t2 = typeof l.target === 'object' ? l.target.id : l.target
+  DEGREE.set(s, (DEGREE.get(s) || 0) + 1)
+  DEGREE.set(t2, (DEGREE.get(t2) || 0) + 1)
+}
+
+const el = {
+  panel: document.getElementById('panel'),
+  panelTitle: document.getElementById('panelTitle'),
+  panelGroup: document.getElementById('panelGroup'),
+  panelExcerpt: document.getElementById('panelExcerpt'),
+  panelLinks: document.getElementById('panelLinks'),
+  answer: document.getElementById('answer'),
+  answerText: document.getElementById('answerText'),
+  status: document.getElementById('status'),
+  toast: document.getElementById('toast'),
+  input: document.getElementById('ask'),
+}
+
+// ---- graph ----------------------------------------------------------------
+const graph = ForceGraph3D()(document.getElementById('graph'))
+  .backgroundColor('rgba(0,0,0,0)')
+  .graphData({ nodes, links })
+  .nodeId('id')
+  .nodeLabel((n) => n.label)
+  .nodeColor((n) => groupColor(n.group))
+  .nodeVal((n) => 2.2 + (DEGREE.get(n.id) || 0) * 0.7)
+  .nodeOpacity(0.95)
+  .nodeResolution(14)
+  .linkColor(() => 'rgba(122,162,255,0.22)')
+  .linkWidth(0.6)
+  .linkDirectionalParticles(1)
+  .linkDirectionalParticleWidth(1.1)
+  .linkDirectionalParticleColor(() => 'rgba(180,210,255,0.65)')
+  .linkDirectionalParticleSpeed(0.004)
+  .d3AlphaDecay(0.014)
+  .d3VelocityDecay(0.28)
+  .onNodeClick(focusNode)
+  .onBackgroundClick(() => el.panel.classList.remove('open'))
+
+graph.d3Force('charge').strength(-95)
+
+// slow idle drift
+let driftT = 0
+function drift() {
+  driftT += 0.0011
+  const dist = 340
+  const r = nodes.length ? 90 : 0
+  graph.cameraPosition({
+    x: Math.cos(driftT) * dist + Math.sin(driftT * 0.7) * r * 0.3,
+    y: Math.sin(driftT * 0.8) * 46,
+    z: Math.sin(driftT) * dist,
+  })
+  requestAnimationFrame(drift)
+}
+let drifting = true
+drift()
+
+// ---- focus / highlight ----------------------------------------------------
+let highlightSet = null
+
+function highlight(ids) {
+  const keep = new Set(ids)
+  highlightSet = keep
+  graph.nodeColor((n) => (keep.has(n.id) ? groupColor(n.group) : 'rgba(90,110,150,0.55)'))
+  graph.linkColor((l) => {
+    const s = typeof l.source === 'object' ? l.source.id : l.source
+    const t = typeof l.target === 'object' ? l.target.id : l.target
+    return keep.has(s) && keep.has(t) ? 'rgba(190,215,255,0.85)' : 'rgba(122,162,255,0.06)'
+  })
+}
+
+function clearHighlight() {
+  highlightSet = null
+  graph.nodeColor((n) => groupColor(n.group))
+  graph.linkColor(() => 'rgba(122,162,255,0.22)')
+}
+
+function openPanel(node) {
+  el.panelTitle.textContent = node.label
+  el.panelGroup.textContent = node.group
+  el.panelExcerpt.textContent = node.excerpt || '(empty note)'
+  const rel = [...(neighbours.get(node.id) || [])]
+    .map((id) => byId.get(id)?.label)
+    .filter(Boolean)
+    .slice(0, 8)
+  el.panelLinks.innerHTML = rel.length
+    ? 'Linked to: ' + rel.map((l) => `<span>${l}</span>`).join('')
+    : ''
+  el.panel.classList.add('open')
+}
+
+function focusNode(node, { fly = true, say = true } = {}) {
+  if (!node) return
+  openPanel(node)
+  highlight([node.id, ...(neighbours.get(node.id) || [])])
+  const pos = { x: node.x || 0, y: node.y || 0, z: node.z || 0 }
+  const dist = 130
+  const len = Math.hypot(pos.x, pos.y, pos.z) || 1
+  if (fly) {
+    drifting = false
+    graph.cameraPosition(
+      { x: pos.x + (pos.x / len) * dist, y: pos.y + (pos.y / len) * dist, z: pos.z + (pos.z / len) * dist },
+      { x: pos.x, y: pos.y, z: pos.z },
+      1400,
+    )
+    setTimeout(() => { drifting = true; drift() }, 2200)
+  }
+  if (say) speak(`The note on ${node.label.replace(/[-_]/g, ' ')}.`)
+}
+
+// ---- voice out ------------------------------------------------------------
+let voice = null
+function pickVoice() {
+  const voices = speechSynthesis.getVoices()
+  voice = voices.find((v) => /en-GB/i.test(v.lang) && /male|daniel|arthur|george/i.test(v.name))
+       || voices.find((v) => /en-GB/i.test(v.lang))
+       || voices.find((v) => /en/i.test(v.lang))
+       || voices[0]
+}
+speechSynthesis.onvoiceschanged = pickVoice
+pickVoice()
+
+let audioUnlocked = false
+function unlockAudio() {
+  if (audioUnlocked) return
+  audioUnlocked = true
+  try {
+    const u = new SpeechSynthesisUtterance(' ')
+    u.volume = 0
+    speechSynthesis.speak(u)
+  } catch { /* ignore */ }
+}
+window.addEventListener('pointerdown', unlockAudio, { once: true })
+
+function speak(text) {
+  if (!text) return
+  const utter = new SpeechSynthesisUtterance(text)
+  if (voice) utter.voice = voice
+  utter.rate = 0.98
+  utter.pitch = 0.95
+  speechSynthesis.cancel()
+  speechSynthesis.speak(utter)
+}
+
+// ---- status + toast -------------------------------------------------------
+function status(text) {
+  el.status.textContent = text
+  el.status.classList.toggle('on', Boolean(text))
+}
+let toastTimer = 0
+function toast(text, ms = 3200) {
+  el.toast.textContent = text
+  el.toast.classList.add('on')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => el.toast.classList.remove('on'), ms)
+}
+
+// ---- chat -----------------------------------------------------------------
+const session = `s-${Math.random().toString(36).slice(2, 9)}`
+
+async function ask(question) {
+  const q = (question || '').trim()
+  if (!q) return
+  el.answer.classList.add('on')
+  el.answerText.textContent = '…'
+  status('● thinking…')
+
+  if (/^remember that/i.test(q)) {
+    return remember(q)
+  }
+
+  try {
+    const res = await fetch('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q, session }),
+    })
+    const data = await res.json()
+    el.answerText.textContent = data.answer || '(silence)'
+    status('')
+
+    if (data.nodes && data.nodes.length >= 4) {
+      // drew on a whole cluster — light it, do not fly
+      drifting = false
+      highlight(data.nodes)
+      const labels = data.nodes.map((id) => byId.get(id)?.label).filter(Boolean)
+      toast(`Drawing on ${data.nodes.length} notes: ${labels.slice(0, 4).join(', ')}…`)
+      setTimeout(() => { drifting = true; drift() }, 4000)
+      speak(data.answer)
+    } else if (data.nodes && data.nodes.length) {
+      const node = byId.get(data.nodes[0])
+      if (node) {
+        openPanel(node)
+        highlight([node.id, ...(neighbours.get(node.id) || [])])
+        const pos = { x: node.x || 0, y: node.y || 0, z: node.z || 0 }
+        drifting = false
+        const len = Math.hypot(pos.x, pos.y, pos.z) || 1
+        graph.cameraPosition(
+          { x: pos.x + (pos.x / len) * 130, y: pos.y + (pos.y / len) * 130, z: pos.z + (pos.z / len) * 130 },
+          { x: pos.x, y: pos.y, z: pos.z },
+          1400,
+        )
+        setTimeout(() => { drifting = true; drift() }, 2200)
+      }
+      speak(data.answer)
+    } else {
+      speak(data.answer)
+    }
+  } catch (err) {
+    el.answerText.textContent = `The library is unreachable, sir. (${err.message})`
+    status('')
+  }
+}
+
+async function remember(phrase) {
+  status('● writing it down…')
+  try {
+    const res = await fetch('/remember', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: phrase }),
+    })
+    const data = await res.json()
+    if (!data.ok) throw new Error(data.error || 'failed')
+    status('')
+    addNodeLive(data)
+    el.answer.classList.add('on')
+    el.answerText.textContent = `Noted, sir. “${data.node.label.replace(/[-_]/g, ' ')}” is in the library — ${data.total} notes now.`
+    speak('Noted, sir. Filed under the appropriate heading.')
+  } catch (err) {
+    status('')
+    toast(`Could not save: ${err.message}`)
+  }
+}
+
+function addNodeLive(data) {
+  const node = {
+    id: data.node.id,
+    label: data.node.label,
+    group: data.node.group || 'captures',
+    excerpt: data.node.excerpt || 'Freshly captured.',
+  }
+  // born at its most related node
+  const related = (data.links || []).find((l) =>
+    (typeof l.source === 'object' ? l.source.id : l.source) === node.id ||
+    (typeof l.target === 'object' ? l.target.id : l.target) === node.id)
+  let anchor = null
+  if (related) {
+    const otherId = (typeof related.source === 'object' ? related.source.id : related.source) === node.id
+      ? (typeof related.target === 'object' ? related.target.id : related.target)
+      : (typeof related.source === 'object' ? related.source.id : related.source)
+    const other = byId.get(otherId)
+    if (other && typeof other.x === 'number') {
+      anchor = { x: other.x, y: other.y, z: other.z }
+      node.x = anchor.x + 12; node.y = anchor.y + 6; node.z = anchor.z + 12
+    }
+  }
+  if (!anchor) {
+    node.x = (Math.random() - 0.5) * 120
+    node.y = (Math.random() - 0.5) * 80
+    node.z = (Math.random() - 0.5) * 120
+  }
+
+  nodes.push(node)
+  byId.set(node.id, node)
+  for (const link of data.links || []) {
+    const s = typeof link.source === 'object' ? link.source.id : link.source
+    const t = typeof link.target === 'object' ? link.target.id : link.target
+    if (s === node.id || t === node.id) {
+      links.push({ source: s, target: t })
+      if (!neighbours.has(s)) neighbours.set(s, new Set())
+      if (!neighbours.has(t)) neighbours.set(t, new Set())
+      neighbours.get(s).add(t); neighbours.get(t).add(s)
+    }
+  }
+  graph.graphData({ nodes, links })
+  document.getElementById('count').textContent = `${nodes.length} NOTES INDEXED`
+
+  // brief glow pulse (colour flash) + fly to it
+  setTimeout(() => {
+    let t = 0
+    const pulse = setInterval(() => {
+      t += 0.1
+      const glow = t < 2.2
+      graph.nodeColor((n) =>
+        glow && n.id === node.id
+          ? '#ffffff'
+          : highlightSet && !highlightSet.has(n.id)
+            ? 'rgba(90,110,150,0.55)'
+            : groupColor(n.group),
+      )
+      if (!glow) { clearInterval(pulse); focusNode(node, { fly: true }) }
+    }, 90)
+  }, 350)
+}
+
+// ---- wiring ---------------------------------------------------------------
+document.getElementById('send').onclick = () => {
+  ask(el.input.value)
+  el.input.value = ''
+}
+el.input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    ask(el.input.value)
+    el.input.value = ''
+  }
+})
+document.getElementById('panelClose').onclick = () => el.panel.classList.remove('open')
+
+// ---- mic ------------------------------------------------------------------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+const micBtn = document.getElementById('mic')
+let recognizer = null
+let listening = false
+
+if (SR) {
+  recognizer = new SR()
+  recognizer.lang = 'en-GB'
+  recognizer.interimResults = false
+  recognizer.continuous = false
+
+  recognizer.onresult = (event) => {
+    const text = event.results[0][0].transcript.trim()
+    if (text) ask(text)
+  }
+  recognizer.onend = () => {
+    listening = false
+    micBtn.classList.remove('live')
+    if (!el.status.textContent.includes('thinking')) status('')
+  }
+  recognizer.onerror = () => {
+    listening = false
+    micBtn.classList.remove('live')
+    status('')
+    toast('The microphone declined, sir.')
+  }
+
+  micBtn.onclick = () => {
+    unlockAudio()
+    if (listening) { recognizer.stop(); return }
+    try {
+      speechSynthesis.cancel()
+      recognizer.start()
+      listening = true
+      micBtn.classList.add('live')
+      status('● listening…')
+    } catch {
+      status('')
+    }
+  }
+} else {
+  micBtn.disabled = true
+  micBtn.title = 'Speech recognition needs Chrome'
+}
+
+// ---- boot -----------------------------------------------------------------
+const hour = new Date().getHours()
+const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+window.addEventListener('load', () => {
+  setTimeout(() => {
+    speak(`${greeting}, sir. ${nodes.length} notes indexed, all present and accounted for.`)
+    toast(`${greeting}, sir. ${nodes.length} notes indexed.`, 4500)
+  }, 900)
+})
+
+// expose for the test plan / console
+window.GALAXY = { nodes, links, ask, focusNode, graph }
+</script>
+</body>
+</html>

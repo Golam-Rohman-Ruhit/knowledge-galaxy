@@ -1,0 +1,4 @@
+# the API key lives here and must never be committed
+config.json
+__pycache__/
+*.pyc
